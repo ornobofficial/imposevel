@@ -1536,6 +1536,10 @@ static bool      g_winShot = false;  // --winshot: capture the final win screen
 static int       g_transitionFrames = 0;
 static bool      g_hasDeathMarker = false;
 static float     g_deathMarkerX = 0.0f, g_deathMarkerY = 0.0f;
+static bool      g_level1Airborne = false;
+static bool      g_level1TapHintShown = false;
+static bool      g_moveTapHeld = false, g_moveTapStartedAirborne = false;
+static int       g_moveTapFrames = 0, g_shortMoveTapStreak = 0;
 
 static int   g_mouseX = SCREEN_W / 2;
 static int   g_mouseY = SCREEN_H / 2;
@@ -1588,9 +1592,70 @@ static const wchar_t* deathLineFor(int deaths, const Level& L)
     return L"You have died more times than the level has pixels.";
 }
 
+static void resetLevelOneTapHintRun()
+{
+    g_level1Airborne = false;
+    g_level1TapHintShown = false;
+    g_moveTapHeld = false;
+    g_moveTapStartedAirborne = false;
+    g_moveTapFrames = 0;
+    g_shortMoveTapStreak = 0;
+}
+
+static void trackLevelOneMoveTaps(bool leftDown, bool rightDown)
+{
+    if (g_level != 0 || g_level1TapHintShown) return;
+    if (!g_rt.p.onGround) g_level1Airborne = true;
+
+    const bool moveHeld = leftDown || rightDown;
+    if (moveHeld)
+    {
+        if (!g_moveTapHeld)
+        {
+            g_moveTapFrames = 1;
+            g_moveTapStartedAirborne = g_level1Airborne;
+        }
+        else if (g_moveTapFrames < 6) ++g_moveTapFrames;
+    }
+    else if (g_moveTapHeld)
+    {
+        if (g_moveTapStartedAirborne && g_level1Airborne)
+        {
+            if (g_moveTapFrames < 6) ++g_shortMoveTapStreak;
+            else g_shortMoveTapStreak = 0;
+            if (g_shortMoveTapStreak >= 3)
+            {
+                g_level1TapHintShown = true;
+                narratorSay(L"Tapping is not walking.");
+            }
+        }
+        g_moveTapFrames = 0;
+        g_moveTapStartedAirborne = false;
+    }
+    g_moveTapHeld = moveHeld;
+}
+
+static void showLevelIntro()
+{
+    if (g_level == 0)
+    {
+        narratorSay(L"Hold the arrow. I'm not carrying you.");
+        narratorQueue(g_levels[g_level].intro);
+    }
+    else narratorSay(g_levels[g_level].intro);
+}
+
 static void startLevel(int idx)
 {
     g_level = (idx + tune::TOTAL_LEVELS) % tune::TOTAL_LEVELS;
+    if (g_level == 0)
+    {
+        g_level1Airborne = false;
+        g_moveTapHeld = false;
+        g_moveTapStartedAirborne = false;
+        g_moveTapFrames = 0;
+        g_shortMoveTapStreak = 0;
+    }
     g_hasDeathMarker = false;
     beginTransition();
     resetLevel(g_rt, &g_levels[g_level]);
@@ -1607,7 +1672,7 @@ static void startLevel(int idx)
     g_prankSeen[1] = g_prankSeen[2] = g_prankSeen[3] = false;   // new level, new pranks
     g_deathMsgT = 0;
     g_state = ST_PLAY;
-    narratorSay(g_levels[g_level].intro);
+    showLevelIntro();
 }
 
 static void restartLevel()
@@ -2054,6 +2119,8 @@ static void drawLevelSelect()
              RGB(84, 94, 122), 14, L"Consolas", true);
     drawText(SCREEN_W / 2, 550, L"Pick your suffering.", C_DIM, 18,
              L"Consolas", true);
+    drawText(SCREEN_W / 2, 578, L"HOLD <- -> to move | UP/SPACE jump | M sound | ESC back",
+             C_DIM, 12, L"Consolas", true);
 }
 
 static void drawMenu()
@@ -2083,6 +2150,8 @@ static void drawMenu()
 
     drawText(SCREEN_W / 2, 520, L"up / down + ENTER,  or click", RGB(84, 94, 122), 15,
              L"Consolas", true);
+    drawText(SCREEN_W / 2, 558, L"HOLD <- -> to move | UP/SPACE jump | M sound | ESC back",
+             C_DIM, 12, L"Consolas", true);
 }
 
 static void drawHowTo()
@@ -2349,10 +2418,8 @@ int main(int argc, char** argv)
                 if (choice == 0)
                 {
                     g_deaths = 0; g_totalFrames = 0;
+                    resetLevelOneTapHintRun();
                     startLevel(0);
-                    g_narr.active = false;
-                    narratorSay(L"Difficulty: yes.");
-                    narratorQueue(g_levels[0].intro);
                     g_deathMsgT = 0;
                 }
                 else if (choice == 1)
@@ -2407,6 +2474,7 @@ int main(int argc, char** argv)
                 {
                     g_deaths = 0;
                     g_totalFrames = 0;
+                    resetLevelOneTapHintRun();
                     startLevel(g_levelSel);
                     // Space / W / Up selected the level, not a jump.
                     g_rt.prevJump = keyDown(VK_SPACE) || keyDown(VK_UP) || keyDown('W');
@@ -2436,7 +2504,7 @@ int main(int argc, char** argv)
 
             const bool rDown = keyDown('R'), nDown = keyDown('N'), pDown = keyDown('P');
             bool consumed = false;
-            if (rDown && !g_prevR) { restartLevel(); narratorSay(g_levels[g_level].intro); consumed = true; }
+            if (rDown && !g_prevR) { restartLevel(); showLevelIntro(); consumed = true; }
             if (nDown && !g_prevN) { startLevel(g_level + 1); consumed = true; }
             if (pDown && !g_prevP) { startLevel(g_level - 1); consumed = true; }
             g_prevR = rDown; g_prevN = nDown; g_prevP = pDown;
@@ -2478,7 +2546,7 @@ int main(int argc, char** argv)
                 if (g_shakeX > 0) --g_shakeX; else if (g_shakeX < 0) ++g_shakeX;
                 if (g_shakeY > 0) --g_shakeY; else if (g_shakeY < 0) ++g_shakeY;
                 if (g_deathMsgT > 0) --g_deathMsgT;
-                if (g_freeze == 0) { restartLevel(); narratorSay(g_levels[g_level].intro); }
+                if (g_freeze == 0) { restartLevel(); showLevelIntro(); }
             }
             else
             {
@@ -2487,6 +2555,7 @@ int main(int argc, char** argv)
                 bool kj = keyDown(VK_UP)    || keyDown('W') || keyDown(VK_SPACE);
 
                 gameSimUpdate(g_rt, kl, kr, kj);
+                trackLevelOneMoveTaps(kl, kr);
                 updateHero(g_rt);          // render-only hero animation and effects
                 g_totalFrames++;
                 updateParticles();
@@ -2582,7 +2651,12 @@ int main(int argc, char** argv)
         }
         else if (g_state == ST_WIN)
         {
-            if (keyDown('R')) { g_deaths = 0; g_totalFrames = 0; startLevel(0); }
+            if (keyDown('R'))
+            {
+                g_deaths = 0; g_totalFrames = 0;
+                resetLevelOneTapHintRun();
+                startLevel(0);
+            }
             else if (pressed[VK_RETURN] || pressed[VK_ESCAPE])
             {
                 g_state = ST_LEVELS;
