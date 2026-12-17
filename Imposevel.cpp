@@ -6,13 +6,14 @@
 //  level after that spends that trust.  All ten are beatable once you know the
 //  order of the traps - nothing here needs frame-perfect timing.
 //
-//  C++ / EasyX (graphics.h) / MSVC.  Every pixel is drawn by code:
-//  no image files, no sound files, no assets of any kind.
+//  C++ / EasyX (graphics.h) / MSVC.  Every pixel is drawn by code;
+//  sound files are loaded from sounds/.
 //
 //  Controls
 //      A / D  or  LEFT / RIGHT ....... run
 //      W / UP / SPACE ................ jump  (tap = short hop)
 //      R ............................. restart the level
+//      M ............................. toggle sound and music
 //      ESC ........................... quit
 //      any key during narrator text .. skip the typing
 //      ENTER / mouse ................. menus
@@ -1757,6 +1758,24 @@ static void musicStart() {}
 static void musicToggle() {}
 #endif
 
+static void gameSimUpdate(Runtime& r, bool keyLeft, bool keyRight, bool keyJump)
+{
+    const bool wasJumping = r.p.jumping;
+    const bool wasDead = r.dead;
+    const bool wasWon = r.won;
+    unsigned char previousTState[MAX_TRIG];
+    for (int i = 0; i < r.L->trigCount; ++i)
+        previousTState[i] = r.tState[i];
+
+    simUpdate(r, keyLeft, keyRight, keyJump);
+
+    if (!wasJumping && r.p.jumping) sfx(L"jump");
+    if (!wasDead && r.dead) sfx(L"death");
+    for (int i = 0; i < r.L->trigCount; ++i)
+        if (previousTState[i] == 0 && r.tState[i] == 1) sfx(L"trap");
+    if (!wasWon && r.won) sfx(L"win");
+}
+
 static void drawFrame()
 {
     const Runtime& r = g_rt;
@@ -2167,6 +2186,7 @@ int main(int argc, char** argv)
 
     initgraph(SCREEN_W, SCREEN_H);
     SetWindowText(GetHWnd(), L"IMPOSEVEL");
+    musicStart();
     setbkmode(TRANSPARENT);
     BeginBatchDraw();
 
@@ -2242,13 +2262,15 @@ int main(int argc, char** argv)
                             keyDown('W') || keyDown('A') || keyDown('S') || keyDown('D');
         bool pressed[256] = {};
         const int tracked[] = { VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
-                                VK_RETURN, VK_SPACE, VK_ESCAPE };
+                                VK_RETURN, VK_SPACE, VK_ESCAPE, 'M' };
         for (int k : tracked)
         {
             const bool down = keyDown(k);
             pressed[k] = down && !g_prevKey[k];
             g_prevKey[k] = down;
         }
+
+        if (pressed['M']) musicToggle();
 
         if (g_exitAfterFrames > 0 && --g_exitAfterFrames == 0) running = false;
 
@@ -2381,7 +2403,7 @@ int main(int argc, char** argv)
                 g_prankT++;
                 if (!g_prankJoke && g_prankT > 150) { g_prankJoke = true; narratorSay(L"Just kidding."); }
                 if (g_prankT > 320) { g_prank = 0; g_prankT = 0; g_prankJoke = false; }
-                simUpdate(g_rt, false, false, false);   // the world keeps running
+                gameSimUpdate(g_rt, false, false, false);   // the world keeps running
                 g_totalFrames++;
                 updateParticles();
                 drawPrankWin();
@@ -2393,7 +2415,7 @@ int main(int argc, char** argv)
             {
                 g_prankT++;
                 if ((anyKey && g_prankT > 30) || g_prankT > 200) { g_prank = 0; g_prankT = 0; }
-                simUpdate(g_rt, false, false, false);   // input is locked, physics is not
+                gameSimUpdate(g_rt, false, false, false);   // input is locked, physics is not
                 g_totalFrames++;
                 updateParticles();
                 drawPrankCrash();
@@ -2417,7 +2439,7 @@ int main(int argc, char** argv)
                 bool kr = keyDown(VK_RIGHT) || keyDown('D');
                 bool kj = keyDown(VK_UP)    || keyDown('W') || keyDown(VK_SPACE);
 
-                simUpdate(g_rt, kl, kr, kj);
+                gameSimUpdate(g_rt, kl, kr, kj);
                 updateHero(g_rt);          // render-only hero state (trail, scarf, dust)
                 g_totalFrames++;
                 updateParticles();
