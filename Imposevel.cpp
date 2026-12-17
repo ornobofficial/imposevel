@@ -1092,9 +1092,6 @@ static void drawDoor(int tx, int ty, bool real)
 static void spawnBurst(float x, float y, COLORREF base, int count);   // defined below
 
 // ---- hero state (render only; the simulation never reads any of this) ----
-struct TrailPt { float x, y; int face; };
-static TrailPt g_trail[6];
-static int     g_trailHead = 0;
 static float   g_walk = 0.0f;
 static bool    g_prevGround = false;
 static float   g_prevVy = 0.0f;
@@ -1111,9 +1108,6 @@ static void updateHero(const Runtime& r)
     const float cx = p.x + tune::PLAYER_W * 0.5f;
 
     if (p.onGround && fabsf(p.vx) > 0.1f) g_walk += 0.38f;
-
-    g_trail[g_trailHead] = { p.x, p.y, p.face };
-    g_trailHead = (g_trailHead + 1) % 6;
 
     // dust: landing and take-off
     if (p.onGround && !g_prevGround && g_prevVy > 6.0f)
@@ -1233,19 +1227,6 @@ static void drawHero(const Runtime& r, bool dead)
             const int yo = (int)((r.frame * 5 + i * 11) % 34);
             thickLine(cx + xo, feetY - yo, cx + xo, feetY - yo - 8,
                       (i % 2) ? RGB(150, 230, 255) : RGB(255, 255, 255), 2);
-        }
-
-    // afterimages when moving fast
-    if (speed > 2.5f || fabsf(p.vy) > 7.0f)
-        for (int i = 0; i < 6; ++i)
-        {
-            const TrailPt& t = g_trail[(g_trailHead + i) % 6];
-            const int k = 20 + i * 8;
-            const COLORREF c = RGB(k / 2, k + 14, k + 40);
-            setfillcolor(c);
-            thickLine((int)(t.x + 9) + g_shakeX, (int)t.y + 15 + g_shakeY,
-                      (int)(t.x + 9) + g_shakeX, (int)t.y + 27 + g_shakeY, c, 2);
-            solidcircle((int)(t.x + 9) + g_shakeX, (int)t.y + 8 + g_shakeY, 5);
         }
 
     // speed lines behind the runner
@@ -1551,6 +1532,10 @@ static int       g_jumpAt = -1;       // --jumpshot: frame at which the hero jum
 static const char* g_sheetPath = NULL;   // --herosheet: animation contact sheet
 static bool      g_menuShot = false;  // --menushot: capture the title screen instead
 static bool      g_levelSelectShot = false;  // --levelselectshot: capture level select
+static bool      g_winShot = false;  // --winshot: capture the final win screen
+static int       g_transitionFrames = 0;
+static bool      g_hasDeathMarker = false;
+static float     g_deathMarkerX = 0.0f, g_deathMarkerY = 0.0f;
 
 static int   g_mouseX = SCREEN_W / 2;
 static int   g_mouseY = SCREEN_H / 2;
@@ -1571,6 +1556,24 @@ static int     g_deathMsgT = 0;
 // hover animation for menu buttons
 static float g_hover[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 
+static void beginTransition()
+{
+    g_transitionFrames = 20;
+}
+
+static void drawTransition()
+{
+    if (g_transitionFrames <= 0) return;
+    if (g_transitionFrames > 1)
+    {
+        const int half = (g_transitionFrames - 1) * (SCREEN_W / 2) / 19;
+        setfillcolor(RGB(5, 7, 13));
+        setlinecolor(RGB(5, 7, 13));
+        solidrectangle(SCREEN_W / 2 - half, 0, SCREEN_W / 2 + half, SCREEN_H);
+    }
+    --g_transitionFrames;
+}
+
 static const wchar_t* deathLineFor(int deaths, const Level& L)
 {
     if (deaths == 1 && L.deathLine) return L.deathLine;
@@ -1588,6 +1591,8 @@ static const wchar_t* deathLineFor(int deaths, const Level& L)
 static void startLevel(int idx)
 {
     g_level = (idx + tune::TOTAL_LEVELS) % tune::TOTAL_LEVELS;
+    g_hasDeathMarker = false;
+    beginTransition();
     resetLevel(g_rt, &g_levels[g_level]);
     g_freeze = 0;
     g_psCount = 0;
@@ -1607,6 +1612,7 @@ static void startLevel(int idx)
 
 static void restartLevel()
 {
+    beginTransition();
     resetLevel(g_rt, &g_levels[g_level]);
     g_freeze = 0;
     g_psCount = 0;
@@ -1776,6 +1782,16 @@ static void gameSimUpdate(Runtime& r, bool keyLeft, bool keyRight, bool keyJump)
     if (!wasWon && r.won) sfx(L"win");
 }
 
+static void drawDeathMarker()
+{
+    if (!g_hasDeathMarker) return;
+    const int x = (int)g_deathMarkerX + g_shakeX;
+    const int y = (int)g_deathMarkerY + g_shakeY;
+    thickLine(x - 5, y - 5, x + 5, y + 5, RGB(255, 104, 112), 2);
+    thickLine(x - 5, y + 5, x + 5, y - 5, RGB(255, 104, 112), 2);
+    setlinestyle(PS_SOLID, 1);
+}
+
 static void drawFrame()
 {
     const Runtime& r = g_rt;
@@ -1829,6 +1845,7 @@ static void drawFrame()
     drawProjectiles(r);
     drawParticles();
     drawHero(r, g_freeze > 0);
+    drawDeathMarker();
     drawHud();
     drawNarrator();
 
@@ -2112,24 +2129,34 @@ static void drawWinScreen()
         setlinecolor(RGB(30 + (i * 7) % 40, 20, 18));
         line(0, i * 11, SCREEN_W, i * 11 - 140);
     }
-    drawText(SCREEN_W / 2, 96, L"YOU ACTUALLY WON", C_EXIT, 56, L"Consolas", true);
-    drawText(SCREEN_W / 2, 176, L"the last door was real. sorry about the rest.",
-             C_DIM, 20, L"Consolas", true);
+    setfillcolor(RGB(16, 22, 36));
+    setlinecolor(RGB(76, 91, 124));
+    solidroundrect(72, 48, SCREEN_W - 72, SCREEN_H - 48, 24, 24);
+    setlinestyle(PS_SOLID, 2);
+    setlinecolor(C_EXIT);
+    roundrect(72, 48, SCREEN_W - 72, SCREEN_H - 48, 24, 24);
+    setlinestyle(PS_SOLID, 1);
+
+    drawText(SCREEN_W / 2, 78, L"FINAL VICTORY", C_ACCENT, 18, L"Consolas", true);
+    drawText(SCREEN_W / 2, 112, L"YOU ACTUALLY WON", C_EXIT, 48, L"Consolas", true);
+    drawText(SCREEN_W / 2, 174, L"ALL 10 LEVELS CLEARED", C_SAFE, 24, L"Consolas", true);
+    drawText(SCREEN_W / 2, 210, L"You outlasted every lie. I owe you an apology.",
+             C_DIM, 18, L"Consolas", true);
 
     swprintf(buf, 128, L"DEATHS   %d", g_deaths);
-    drawText(SCREEN_W / 2, 262, buf, C_TEXT, 32, L"Consolas", true);
+    drawText(SCREEN_W / 2, 278, buf, C_TEXT, 28, L"Consolas", true);
 
     const int secs = g_totalFrames / 62;
     swprintf(buf, 128, L"TIME     %d:%02d", secs / 60, secs % 60);
-    drawText(SCREEN_W / 2, 306, buf, C_TEXT, 32, L"Consolas", true);
+    drawText(SCREEN_W / 2, 318, buf, C_TEXT, 28, L"Consolas", true);
 
     const wchar_t* rank = (g_deaths < 60)   ? L"RANK:  SUSPICIOUSLY GOOD"
                         : (g_deaths < 200)  ? L"RANK:  STURDY"
                         : (g_deaths < 600)  ? L"RANK:  DEVOTED"
                         : (g_deaths < 1500) ? L"RANK:  IT'S A LIFESTYLE"
                                             : L"RANK:  THE LEVELS RESPECT YOU NOW";
-    drawText(SCREEN_W / 2, 388, rank, C_ACCENT, 24, L"Consolas", true);
-    drawText(SCREEN_W / 2, 520, L"ENTER / ESC - level select      R - play again", RGB(84, 94, 122), 18,
+    drawText(SCREEN_W / 2, 372, rank, C_ACCENT, 22, L"Consolas", true);
+    drawText(SCREEN_W / 2, 462, L"ENTER / ESC - LEVEL SELECT      R - PLAY AGAIN", RGB(146, 158, 188), 16,
              L"Consolas", true);
 }
 
@@ -2178,6 +2205,11 @@ int main(int argc, char** argv)
             g_levelSelectShot = true;
             g_shotPath = argv[++i];
         }
+        else if (strcmp(argv[i], "--winshot") == 0 && i + 1 < argc)
+        {
+            g_winShot = true;
+            g_shotPath = argv[++i];
+        }
     }
 
     srand((unsigned)time(NULL));
@@ -2222,6 +2254,21 @@ int main(int argc, char** argv)
         g_cleared[0] = true;
         g_cleared[4] = true;
         drawLevelSelect();
+        FlushBatchDraw();
+        wchar_t wpath[512];
+        MultiByteToWideChar(CP_ACP, 0, g_shotPath, -1, wpath, 512);
+        saveimage(wpath);
+        EndBatchDraw();
+        closegraph();
+        return 0;
+    }
+
+    if (g_winShot)
+    {
+        g_state = ST_WIN;
+        g_deaths = 42;
+        g_totalFrames = 62 * (6 * 60 + 17);
+        drawWinScreen();
         FlushBatchDraw();
         wchar_t wpath[512];
         MultiByteToWideChar(CP_ACP, 0, g_shotPath, -1, wpath, 512);
@@ -2440,7 +2487,7 @@ int main(int argc, char** argv)
                 bool kj = keyDown(VK_UP)    || keyDown('W') || keyDown(VK_SPACE);
 
                 gameSimUpdate(g_rt, kl, kr, kj);
-                updateHero(g_rt);          // render-only hero state (trail, scarf, dust)
+                updateHero(g_rt);          // render-only hero animation and effects
                 g_totalFrames++;
                 updateParticles();
 
@@ -2477,6 +2524,9 @@ int main(int argc, char** argv)
 
                 if (g_rt.dead)
                 {
+                    g_hasDeathMarker = true;
+                    g_deathMarkerX = g_rt.p.x + tune::PLAYER_W * 0.5f;
+                    g_deathMarkerY = g_rt.p.y + tune::PLAYER_H * 0.5f;
                     g_deaths++;
                     g_levelDeaths++;
                     if (!g_revealed) g_revealed = true;
@@ -2488,6 +2538,7 @@ int main(int argc, char** argv)
                 }
                 else if (g_rt.won)
                 {
+                    beginTransition();
                     g_cleared[g_level] = true;
                     g_state = ST_CLEAR;
                     g_freeze = tune::CLEAR_FREEZE;
@@ -2520,7 +2571,11 @@ int main(int argc, char** argv)
                 drawClearScreen();
                 if (g_freeze == 0)
                 {
-                    if (g_level >= tune::TOTAL_LEVELS - 1) g_state = ST_WIN;
+                    if (g_level >= tune::TOTAL_LEVELS - 1)
+                    {
+                        g_state = ST_WIN;
+                        beginTransition();
+                    }
                     else startLevel(g_level + 1);
                 }
             }
@@ -2539,6 +2594,7 @@ int main(int argc, char** argv)
             if (g_state == ST_WIN) drawWinScreen();
         }
 
+        drawTransition();
         FlushBatchDraw();
         limiter.wait(tune::FRAME_MS);
     }
