@@ -2464,7 +2464,7 @@ static void drawMenu()
 
     drawText(SCREEN_W / 2, 520, L"up / down + ENTER,  or click", RGB(84, 94, 122), 15,
              L"Consolas", true);
-    drawText(SCREEN_W / 2, 540, L"A game by Md Asiful Alam Ornob", C_DIM, 13,
+    drawText(SCREEN_W / 2, 540, L"A game by RB", C_DIM, 13,
              L"Consolas", true);
     drawText(SCREEN_W / 2, 565, L"HOLD <- -> to move | UP/SPACE jump | M mute | ESC back",
              C_DIM, 12, L"Consolas", true);
