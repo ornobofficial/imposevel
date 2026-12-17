@@ -991,6 +991,23 @@ static bool inTell(int tx, int ty)
     return false;
 }
 
+static void drawSolidTile(int x, int y, COLORREF body, COLORREF highlight,
+                          COLORREF shade, bool openTop)
+{
+    setfillcolor(body);
+    solidrectangle(x, y, x + TILE - 1, y + TILE - 1);
+    setfillcolor(shade);
+    solidrectangle(x + TILE - 3, y + 2, x + TILE - 2, y + TILE - 2);
+    solidrectangle(x + 2, y + TILE - 3, x + TILE - 3, y + TILE - 2);
+    setlinecolor(RGB(30, 36, 54));
+    rectangle(x, y, x + TILE - 1, y + TILE - 1);
+    if (openTop)
+    {
+        setlinecolor(highlight);
+        line(x + 1, y + 1, x + TILE - 2, y + 1);
+    }
+}
+
 static void drawTile(int tx, int ty, char c, const Runtime& r)
 {
     const bool told = inTell(tx, ty);
@@ -1008,15 +1025,13 @@ static void drawTile(int tx, int ty, char c, const Runtime& r)
         COLORREF body = C_GROUND;
         if (c == 'B') body = C_BRIGHT;
         if (c == 'l' && g_revealed) body = C_LAVA;
-        setfillcolor(body);
-        solidrectangle(x, y, x + TILE, y + TILE);
-        if (openTop)
-        {
-            setlinecolor((c == 'B') ? RGB(240, 226, 170)
-                        : (c == 'l' && g_revealed) ? RGB(240, 130, 120)
-                        : C_GROUND_T);
-            line(x, y, x + TILE - 1, y);
-        }
+        const COLORREF highlight = (c == 'B') ? RGB(255, 232, 174)
+                                    : (c == 'l' && g_revealed) ? RGB(250, 142, 128)
+                                    : RGB(112, 128, 170);
+        const COLORREF shade = (c == 'B') ? RGB(148, 129, 83)
+                               : (c == 'l' && g_revealed) ? RGB(126, 48, 48)
+                               : RGB(31, 38, 58);
+        drawSolidTile(x, y, body, highlight, shade, openTop);
         break;
     }
     case 's':
@@ -1025,12 +1040,9 @@ static void drawTile(int tx, int ty, char c, const Runtime& r)
         // ground that will not kill you - which is the whole joke.
         const bool  top  = !looksSolid(tileAt(r, tx, ty - 1));
         const COLORREF body = g_revealed ? C_SAFE : C_GROUND;
-        setfillcolor(body);
-        solidrectangle(x, y, x + TILE, y + TILE);
+        drawSolidTile(x, y, body, RGB(150, 230, 186), RGB(32, 54, 54), top);
         if (top)
         {
-            setlinecolor(g_revealed ? RGB(150, 235, 190) : C_GROUND_T);
-            line(x, y, x + TILE - 1, y);
             setfillcolor(C_SPIKE);
             setlinecolor(C_SPIKE_D);
             POINT p[6] = {
@@ -1039,15 +1051,17 @@ static void drawTile(int tx, int ty, char c, const Runtime& r)
             };
             fillpolygon(p, 3);
             fillpolygon(p + 3, 3);
+            setlinecolor(RGB(255, 164, 174));
+            line(x + 2, y + 13, x + 6, y + 3);
+            line(x + 11, y + 13, x + 15, y + 3);
         }
         break;
     }
     case 'x':   // fake solid: drawn exactly like ground
     {
         const char above = (ty > 0) ? tileAt(r, tx, ty - 1) : '.';
-        setfillcolor(C_GROUND);
-        solidrectangle(x, y, x + TILE, y + TILE);
-        if (!looksSolid(above)) { setlinecolor(C_GROUND_T); line(x, y, x + TILE - 1, y); }
+        drawSolidTile(x, y, C_GROUND, RGB(112, 128, 170), RGB(31, 38, 58),
+                      !looksSolid(above));
         break;
     }
     case '^':
@@ -1056,6 +1070,9 @@ static void drawTile(int tx, int ty, char c, const Runtime& r)
         setlinecolor(C_SPIKE_D);
         POINT p[3] = { {x + 1, y + TILE - 1}, {x + TILE - 1, y + TILE - 1}, {x + TILE / 2, y + 3} };
         fillpolygon(p, 3);
+        setlinecolor(RGB(255, 164, 174));
+        line(x + 2, y + TILE - 2, x + TILE / 2, y + 4);
+        line(x + TILE / 2, y + 4, x + TILE - 3, y + TILE - 2);
         break;
     }
     case 'v':
@@ -1064,6 +1081,9 @@ static void drawTile(int tx, int ty, char c, const Runtime& r)
         setlinecolor(C_SPIKE_D);
         POINT p[3] = { {x + 1, y + 1}, {x + TILE - 1, y + 1}, {x + TILE / 2, y + TILE - 3} };
         fillpolygon(p, 3);
+        setlinecolor(RGB(255, 164, 174));
+        line(x + 2, y + 2, x + TILE / 2, y + TILE - 4);
+        line(x + TILE / 2, y + TILE - 4, x + TILE - 3, y + 2);
         break;
     }
     case 'D':
@@ -1082,11 +1102,36 @@ static void drawDoor(int tx, int ty, bool real)
 {
     const int x = tx * TILE + g_shakeX;
     const int y = ty * TILE + g_shakeY;
-    setfillcolor(real ? C_EXIT : C_DECOY);
-    setlinecolor(real ? RGB(140, 100, 20) : RGB(110, 86, 36));
+    if (real)
+    {
+        setlinecolor(RGB(114, 83, 37));
+        roundrect(x - 4, y - 44, x + TILE + 3, y + 3, 7, 7);
+        setlinecolor(RGB(164, 125, 53));
+        roundrect(x - 2, y - 42, x + TILE + 1, y + 1, 6, 6);
+    }
+    setfillcolor(real ? RGB(255, 220, 122) : C_DECOY);
+    setlinecolor(real ? RGB(255, 240, 180) : RGB(110, 86, 36));
     solidrectangle(x + 1, y - 40, x + TILE - 1, y - 1);
+    setlinecolor(real ? RGB(158, 116, 46) : RGB(110, 86, 36));
+    rectangle(x + 1, y - 40, x + TILE - 1, y - 1);
     setfillcolor(real ? RGB(255, 244, 200) : RGB(150, 116, 50));
     solidcircle(x + TILE - 6, y - 20, 2);
+}
+
+static void drawPlayVignette()
+{
+    const COLORREF bands[4] = {
+        RGB(9, 12, 22), RGB(12, 16, 28), RGB(15, 20, 34), RGB(18, 24, 40)
+    };
+    for (int i = 0; i < 4; ++i)
+    {
+        const int a = i * 4, b = a + 3;
+        setfillcolor(bands[i]);
+        solidrectangle(a, 54, b, SCREEN_H - 1);
+        solidrectangle(SCREEN_W - 1 - b, 54, SCREEN_W - 1 - a, SCREEN_H - 1);
+        solidrectangle(0, SCREEN_H - 1 - b, SCREEN_W - 1, SCREEN_H - 1 - a);
+        solidrectangle(0, 54 + a, SCREEN_W - 1, 54 + b);
+    }
 }
 
 static void spawnBurst(float x, float y, COLORREF base, int count);   // defined below
@@ -1199,7 +1244,6 @@ static void drawHero(const Runtime& r, bool dead)
     const int   cx    = (int)(p.x + tune::PLAYER_W * 0.5f) + g_shakeX;
     const int   y     = (int)p.y + g_shakeY;
     const int   feetY = y + (int)tune::PLAYER_H;
-    const float speed = fabsf(p.vx);
     const COLORREF body    = dead ? RGB(255, 140, 140) : RGB(226, 244, 255);
     const COLORREF farBody = dead ? RGB(190, 90, 90)   : RGB(150, 190, 215);
     const COLORREF glow    = dead ? RGB(150, 40, 40)   : C_PLAYER_D;
@@ -1214,11 +1258,6 @@ static void drawHero(const Runtime& r, bool dead)
                 (int)(g.x + g.r) + g_shakeX, (int)(g.y + g.r * 0.28f) + g_shakeY);
     }
 
-    // jump streaks under the feet while rising
-    if (!p.onGround && p.vy < -3.0f)
-        for (int i = -1; i <= 1; ++i)
-            thickLine(cx + i * 5, feetY + 4, cx + i * 5, feetY + 14 + abs(i) * -3, RGB(90, 150, 210), 2);
-
     // power-up aura after ~0.7 s of running: flame-like streaks rising off the body
     if (g_runT > 40)
         for (int i = 0; i < 7; ++i)
@@ -1228,12 +1267,6 @@ static void drawHero(const Runtime& r, bool dead)
             thickLine(cx + xo, feetY - yo, cx + xo, feetY - yo - 8,
                       (i % 2) ? RGB(150, 230, 255) : RGB(255, 255, 255), 2);
         }
-
-    // speed lines behind the runner
-    if (speed > 3.0f && p.onGround)
-        for (int i = 0; i < 3; ++i)
-            thickLine(cx - p.face * (16 + i * 6), y + 14 + i * 9,
-                      cx - p.face * (28 + i * 6), y + 14 + i * 9, RGB(70, 100, 140), 1);
 
     // two passes: fat dark glow/outline first, then the body on top
     int hx = cx, hy = y + 8;
@@ -1376,6 +1409,8 @@ struct Narrator
     wchar_t text[220];
     int  shown = 0;
     int  hold  = 0;
+    int  age   = 0;
+    int  fadeOut = 0;
     bool active = false;
 };
 
@@ -1398,20 +1433,32 @@ static void narratorSay(const wchar_t* line)
     g_narr.text[219] = 0;
     g_narr.shown  = 0;
     g_narr.hold   = 220 + (int)wcslen(g_narr.text) * 4;
+    g_narr.age    = 0;
+    g_narr.fadeOut = 0;
     g_narr.active = true;
 }
 
 static void narratorTick()
 {
     if (!g_narr.active) return;
+    ++g_narr.age;
     const int len = (int)wcslen(g_narr.text);
     if (g_narr.shown < len) g_narr.shown += tune::NARRATOR_CPS;
     else if (g_narr.hold > 0) --g_narr.hold;
+    else if (g_narr.fadeOut < 8) ++g_narr.fadeOut;
     else
     {
         g_narr.active = false;
         if (g_narrHasNext) { g_narrHasNext = false; narratorSay(g_narrNext); }
     }
+}
+
+static COLORREF fadeColor(COLORREF color, COLORREF background, int opacity)
+{
+    const int inverse = 8 - opacity;
+    return RGB((GetRValue(color) * opacity + GetRValue(background) * inverse) / 8,
+               (GetGValue(color) * opacity + GetGValue(background) * inverse) / 8,
+               (GetBValue(color) * opacity + GetBValue(background) * inverse) / 8);
 }
 
 static void drawNarrator()
@@ -1423,15 +1470,21 @@ static void drawNarrator()
     wcsncpy(buf, g_narr.text, n);
     buf[n] = 0;
 
-    settextstyle(20, 0, L"Consolas");
+    settextstyle(19, 0, L"Consolas");
     const int w = textwidth(buf);
     const int x = SCREEN_W / 2 - w / 2;
-    const int y = SCREEN_H - 46;
-
-    setfillcolor(RGB(12, 16, 26));
-    setlinecolor(RGB(12, 16, 26));
-    solidrectangle(x - 14, y - 8, x + w + 14, y + 28);
-    drawText(x, y, buf, C_TEXT, 20);
+    const int y = SCREEN_H - 48;
+    int opacity = g_narr.age < 8 ? g_narr.age : 8;
+    if (g_narr.fadeOut > 0 && opacity > 8 - g_narr.fadeOut)
+        opacity = 8 - g_narr.fadeOut;
+    const COLORREF background = RGB(8, 10, 18);
+    const COLORREF panel = fadeColor(RGB(18, 24, 38), background, opacity);
+    setfillcolor(panel);
+    setlinecolor(panel);
+    solidroundrect(x - 18, y - 10, x + w + 18, y + 29, 10, 10);
+    setlinecolor(fadeColor(C_ACCENT, panel, opacity));
+    roundrect(x - 18, y - 10, x + w + 18, y + 29, 10, 10);
+    drawText(x, y, buf, fadeColor(C_TEXT, panel, opacity), 19);
 }
 
 
@@ -1559,6 +1612,25 @@ static int     g_deathMsgT = 0;
 
 // hover animation for menu buttons
 static float g_hover[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+static int   g_uiFrame = 0;
+enum DemoKind { DEMO_MENU, DEMO_LEVEL_SELECT, DEMO_PLAY, DEMO_WIN };
+struct DemoSegment { DemoKind kind; int level; int frames; const wchar_t* caption; };
+static const DemoSegment g_demoSegments[] = {
+    { DEMO_MENU,        0,  124, L"Menu: choose your route" },
+    { DEMO_LEVEL_SELECT,0,  186, L"Level select: ten bad ideas" },
+    { DEMO_PLAY,        1,  620, L"Level 1: honest" },
+    { DEMO_PLAY,        2, 1050, L"Level 2: the floor leaves" },
+    { DEMO_PLAY,        3, 1050, L"Level 3: fake door, falling block" },
+    { DEMO_PLAY,        4, 1050, L"Level 4: controls reverse" },
+    { DEMO_PLAY,        7, 1050, L"Level 7: fake win, floor disappears" },
+    { DEMO_PLAY,       10, 1050, L"Level 10: final betrayal" },
+    { DEMO_WIN,         0,  620, L"All ten levels cleared" }
+};
+static bool  g_demoMode = false, g_demoStarted = false, g_demoComplete = false;
+static int   g_demoSegment = 0, g_demoSegmentFrame = 0;
+static int   g_demoPause = 0, g_demoJumpHold = 0, g_demoEventCaptionFrames = 0;
+static bool  g_demoClearScreen = false;
+static const wchar_t* g_demoEventCaption = NULL;
 
 static void beginTransition()
 {
@@ -1695,29 +1767,32 @@ static void drawHud()
 {
     wchar_t buf[128];
     setfillcolor(RGB(10, 14, 24));
-    setlinecolor(RGB(10, 14, 24));
-    solidrectangle(0, 0, SCREEN_W, 52);
+    setlinecolor(RGB(58, 68, 94));
+    solidroundrect(8, 5, SCREEN_W - 8, 48, 9, 9);
+    roundrect(8, 5, SCREEN_W - 8, 48, 9, 9);
+    setfillcolor(C_ACCENT);
+    solidroundrect(13, 10, 17, 43, 3, 3);
 
-    swprintf(buf, 128, L"LEVEL %d/%d", g_level + 1, tune::TOTAL_LEVELS);
-    drawText(12, 8, buf, C_TEXT, 20);
+    swprintf(buf, 128, L"LEVEL %02d/%02d", g_level + 1, tune::TOTAL_LEVELS);
+    drawText(25, 9, buf, C_ACCENT, 16);
+    drawText(25, 29, g_levels[g_level].name, C_DIM, 12);
 
-    // progress pips: past = green, current = gold, future = dark
+    const int pipX = SCREEN_W / 2 - (tune::TOTAL_LEVELS * 14) / 2;
+    for (int i = 0; i < tune::TOTAL_LEVELS; ++i)
     {
-        const int x0 = SCREEN_W / 2 - (tune::TOTAL_LEVELS * 14) / 2;
-        for (int i = 0; i < tune::TOTAL_LEVELS; ++i)
-        {
-            setfillcolor(i == g_level ? C_EXIT : (i < g_level ? C_SAFE : RGB(48, 56, 82)));
-            solidrectangle(x0 + i * 14, 12, x0 + i * 14 + 9, 21);
-        }
-        drawText(12, 38, g_levels[g_level].name, C_DIM, 14);
+        setfillcolor(i == g_level ? C_EXIT : (i < g_level ? C_SAFE : RGB(48, 56, 82)));
+        solidroundrect(pipX + i * 14, 15, pipX + i * 14 + 9, 24, 3, 3);
     }
 
-    swprintf(buf, 128, L"DEATHS %d", g_deaths);
-    settextstyle(20, 0, L"Consolas");
+    swprintf(buf, 128, L"TRY %02d  DEATHS %d", g_levelDeaths + 1, g_deaths);
+    drawText(542, 16, buf, C_TEXT, 13);
+    const int seconds = g_totalFrames / 62;
+    swprintf(buf, 128, L"TIME %02d:%02d", seconds / 60, seconds % 60);
+    settextstyle(13, 0, L"Consolas");
     settextcolor(C_TEXT);
-    outtextxy(SCREEN_W - 12 - textwidth(buf), 8, buf);
+    outtextxy(SCREEN_W - 18 - textwidth(buf), 16, buf);
 
-    drawText(12, SCREEN_H - 22, L"R restart     ESC quit", RGB(84, 96, 124), 15);
+    drawText(14, SCREEN_H - 22, L"R restart     ESC level select", RGB(84, 96, 124), 14);
 }
 
 // ---- themed backgrounds ----
@@ -1873,6 +1948,8 @@ static void drawFrame()
             if (c == '.') continue;
             drawTile(x, y, c, r);
         }
+
+    drawPlayVignette();
 
     // projectile lanes: warning marker + lane line while the ambush is armed
     for (int i = 0; i < L.trigCount; ++i)
@@ -2093,14 +2170,14 @@ static void drawLevelSelect()
         else
         {
             const int lx = x + LS_TW / 2, ly = y + 56;
-            setlinecolor(RGB(74, 84, 108));
+            setlinecolor(RGB(150, 164, 192));
             setlinestyle(PS_SOLID, 2);
             circle(lx, ly - 9, 7);
             setlinestyle(PS_SOLID, 1);
-            setfillcolor(RGB(68, 78, 102));
-            setlinecolor(RGB(68, 78, 102));
+            setfillcolor(RGB(82, 98, 130));
+            setlinecolor(RGB(168, 182, 208));
             solidroundrect(lx - 12, ly - 3, lx + 12, ly + 14, 4, 4);
-            setfillcolor(bg);
+            setfillcolor(RGB(30, 36, 54));
             solidcircle(lx, ly + 4, 2);
             solidrectangle(lx - 1, ly + 5, lx + 1, ly + 11);
         }
@@ -2133,7 +2210,9 @@ static void drawMenu()
         line(i * 22, 0, i * 22 - 200, 240);
     }
 
-    drawText(SCREEN_W / 2, 64, L"IMPOSEVEL", RGB(240, 92, 108), 70, L"Consolas", true);
+    const int titleY = 64 + (int)(sinf(g_uiFrame * 0.035f) * 3.0f);
+    drawText(SCREEN_W / 2, titleY - 2, L"IMPOSEVEL", RGB(108, 48, 70), 72, L"Consolas", true);
+    drawText(SCREEN_W / 2, titleY, L"IMPOSEVEL", RGB(240, 92, 108), 70, L"Consolas", true);
     drawText(SCREEN_W / 2, 146, L"ten levels that hate you", C_DIM, 20, L"Consolas", true);
 
     // fake difficulty row: all three start the same game
@@ -2150,7 +2229,9 @@ static void drawMenu()
 
     drawText(SCREEN_W / 2, 520, L"up / down + ENTER,  or click", RGB(84, 94, 122), 15,
              L"Consolas", true);
-    drawText(SCREEN_W / 2, 558, L"HOLD <- -> to move | UP/SPACE jump | M sound | ESC back",
+    drawText(SCREEN_W / 2, 540, L"A game by Md Asiful Alam Ornob", C_DIM, 13,
+             L"Consolas", true);
+    drawText(SCREEN_W / 2, 565, L"HOLD <- -> to move | UP/SPACE jump | M sound | ESC back",
              C_DIM, 12, L"Consolas", true);
 }
 
@@ -2244,11 +2325,280 @@ static bool pollMouseClick()
 
 static bool keyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
+static bool demoAnyKeyDown()
+{
+    ExMessage m;
+    while (peekmessage(&m, EX_KEY))
+        if (m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN) return true;
+    return false;
+}
+
+static void beginDemoSegment()
+{
+    const DemoSegment& segment = g_demoSegments[g_demoSegment];
+    g_demoSegmentFrame = 0;
+    g_demoPause = 0;
+    g_demoJumpHold = 0;
+    g_demoEventCaptionFrames = 0;
+    g_demoEventCaption = NULL;
+    g_demoClearScreen = false;
+
+    if (segment.kind == DEMO_MENU)
+    {
+        g_state = ST_MENU;
+        g_menuSel = 0;
+        g_narr.active = false;
+        g_narrHasNext = false;
+    }
+    else if (segment.kind == DEMO_LEVEL_SELECT)
+    {
+        g_state = ST_LEVELS;
+        g_levelSel = 1;
+        g_narr.active = false;
+        g_narrHasNext = false;
+    }
+    else if (segment.kind == DEMO_PLAY)
+    {
+        startLevel(segment.level - 1);
+        g_narr.active = false;
+        g_narrHasNext = false;
+    }
+    else
+    {
+        g_state = ST_WIN;
+        g_narr.active = false;
+        g_narrHasNext = false;
+    }
+}
+
+static void demoInput(bool& keyLeft, bool& keyRight, bool& keyJump)
+{
+    keyLeft = g_rt.reverse > 0;
+    keyRight = !keyLeft;
+    keyJump = false;
+
+    const int level = g_demoSegments[g_demoSegment].level;
+    const float x = g_rt.p.x;
+    bool jumpWindow = false;
+    if (level == 1) jumpWindow = x >= 332.0f && x <= 352.0f;
+    else if (level == 2) jumpWindow = x >= 292.0f && x <= 312.0f;
+    else if (level == 3)
+        jumpWindow = (x >= 158.0f && x <= 178.0f) ||
+                     (x >= 262.0f && x <= 284.0f) ||
+                     (x >= 445.0f && x <= 465.0f);
+    else if (level == 4)
+        jumpWindow = (x >= 150.0f && x <= 170.0f) ||
+                     (x >= 265.0f && x <= 285.0f);
+    else if (level == 7)
+        jumpWindow = (x >= 62.0f && x <= 82.0f) ||
+                     (x >= 330.0f && x <= 350.0f);
+    else if (level == 10)
+        jumpWindow = (x >= 72.0f && x <= 92.0f) ||
+                     (x >= 250.0f && x <= 270.0f) ||
+                     (x >= 450.0f && x <= 470.0f);
+
+    if (g_rt.p.onGround && jumpWindow) g_demoJumpHold = 12;
+    if (g_rt.p.onGround && g_demoJumpHold == 0)
+    {
+        for (int i = 0; i < g_rt.L->trigCount; ++i)
+        {
+            const Trigger& t = g_rt.L->trig[i];
+            if (g_rt.tState[i] == 1 && (t.effect == EF_BALL || t.effect == EF_ARROW))
+            {
+                g_demoJumpHold = 12;
+                break;
+            }
+        }
+        for (int i = 0; i < tune::MAX_PROJ && g_demoJumpHold == 0; ++i)
+        {
+            const Proj& q = g_rt.pj[i];
+            const bool coming = (q.vx > 0.0f && q.x < x) || (q.vx < 0.0f && q.x > x);
+            if (q.on && coming && fabsf(q.x - x) < 140.0f) g_demoJumpHold = 12;
+        }
+    }
+    if (g_demoJumpHold > 0)
+    {
+        keyJump = true;
+        --g_demoJumpHold;
+    }
+}
+
+static void drawDemoCaption()
+{
+    const wchar_t* caption = (g_demoEventCaptionFrames > 0 && g_demoEventCaption)
+                           ? g_demoEventCaption
+                           : g_demoSegments[g_demoSegment].caption;
+    settextstyle(14, 0, L"Consolas");
+    const int w = textwidth(caption);
+    const int x = (SCREEN_W - w) / 2;
+    const int y = SCREEN_H - 31;
+    setfillcolor(RGB(8, 11, 20));
+    setlinecolor(RGB(92, 104, 138));
+    solidroundrect(x - 15, y - 5, x + w + 15, y + 21, 8, 8);
+    drawText(SCREEN_W / 2, y, caption, C_TEXT, 14, L"Consolas", true);
+}
+
+static void demoPlayFrame()
+{
+    if (g_demoEventCaptionFrames > 0) --g_demoEventCaptionFrames;
+    if (g_demoPause > 0)
+    {
+        --g_demoPause;
+        g_freeze = g_demoPause;
+        updateParticles();
+        if (g_shakeX > 0) --g_shakeX; else if (g_shakeX < 0) ++g_shakeX;
+        if (g_shakeY > 0) --g_shakeY; else if (g_shakeY < 0) ++g_shakeY;
+        if (g_demoPause == 0)
+        {
+            g_demoClearScreen = false;
+            restartLevel();
+            g_narr.active = false;
+            g_narrHasNext = false;
+            g_demoJumpHold = 0;
+        }
+    }
+    else if (g_prank == 3)
+    {
+        ++g_prankT;
+        if (!g_prankJoke && g_prankT > 150)
+        {
+            g_prankJoke = true;
+            narratorSay(L"Just kidding.");
+        }
+        if (g_prankT > 320) { g_prank = 0; g_prankT = 0; g_prankJoke = false; }
+        gameSimUpdate(g_rt, false, false, false);
+        ++g_totalFrames;
+        updateParticles();
+    }
+    else
+    {
+        bool keyLeft, keyRight, keyJump;
+        demoInput(keyLeft, keyRight, keyJump);
+        unsigned char previousTState[MAX_TRIG];
+        for (int i = 0; i < g_rt.L->trigCount; ++i)
+            previousTState[i] = g_rt.tState[i];
+
+        gameSimUpdate(g_rt, keyLeft, keyRight, keyJump);
+        updateHero(g_rt);
+        ++g_totalFrames;
+        updateParticles();
+
+        if (g_rt.shake > 0)
+        {
+            g_shakeX = (rand() % 2) ? g_rt.shake : -g_rt.shake;
+            g_shakeY = (rand() % 2) ? g_rt.shake / 2 : -g_rt.shake / 2;
+            g_rt.shake = 0;
+        }
+        if (g_rt.say >= 0)
+        {
+            if (g_rt.say < g_levels[g_level].sayCount)
+                narratorSay(g_levels[g_level].say[g_rt.say]);
+            g_rt.say = -1;
+        }
+        if (g_rt.prank > 0)
+        {
+            const int id = g_rt.prank;
+            if (id >= 1 && id <= 3 && !g_prankSeen[id])
+            {
+                g_prank = id;
+                g_prankT = 0;
+                g_prankJoke = false;
+                g_prankSeen[id] = true;
+            }
+            g_rt.prank = 0;
+        }
+        for (int i = 0; i < g_rt.L->trigCount; ++i)
+        {
+            const Trigger& trigger = g_rt.L->trig[i];
+            if (previousTState[i] == 0 && g_rt.tState[i] == 1 &&
+                (trigger.effect == EF_BALL || trigger.effect == EF_ARROW))
+            {
+                g_demoEventCaption = L"Ambush: warning, then escape";
+                g_demoEventCaptionFrames = 120;
+            }
+        }
+
+        if (g_rt.dead)
+        {
+            g_hasDeathMarker = true;
+            g_deathMarkerX = g_rt.p.x + tune::PLAYER_W * 0.5f;
+            g_deathMarkerY = g_rt.p.y + tune::PLAYER_H * 0.5f;
+            g_shakeX = (rand() % 2) ? 3 : -3;
+            g_shakeY = (rand() % 2) ? 2 : -2;
+            ++g_deaths;
+            ++g_levelDeaths;
+            g_revealed = true;
+            spawnBurst(g_rt.p.x + tune::PLAYER_W * 0.5f,
+                       g_rt.p.y + tune::PLAYER_H * 0.5f, C_PLAYER, 14);
+            wcsncpy(g_deathMsg, deathLineFor(g_deaths, g_levels[g_level]), 159);
+            g_deathMsg[159] = 0;
+            g_deathMsgT = 130;
+            g_demoPause = tune::DEATH_FREEZE;
+            g_freeze = g_demoPause;
+        }
+        else if (g_rt.won)
+        {
+            g_cleared[g_level] = true;
+            g_demoClearScreen = true;
+            g_demoPause = tune::CLEAR_FREEZE;
+            g_freeze = g_demoPause;
+        }
+    }
+
+    if (g_demoClearScreen)
+    {
+        drawFrame();
+        drawClearScreen();
+    }
+    else if (g_prank == 3)
+        drawPrankWin();
+    else
+    {
+        drawFrame();
+        if (g_prank == 1) drawPrankComplete();
+    }
+}
+
+static void demoFrame()
+{
+    if (!g_demoStarted)
+    {
+        g_demoStarted = true;
+        g_demoSegment = 0;
+        g_deaths = 0;
+        g_totalFrames = 0;
+        memset(g_cleared, 0, sizeof(g_cleared));
+        beginDemoSegment();
+    }
+    else if (!g_demoComplete &&
+             g_demoSegmentFrame >= g_demoSegments[g_demoSegment].frames)
+    {
+        if (g_demoSegment + 1 < (int)(sizeof(g_demoSegments) / sizeof(g_demoSegments[0])))
+        {
+            ++g_demoSegment;
+            beginDemoSegment();
+        }
+        else
+            g_demoComplete = true;
+    }
+
+    const DemoSegment& segment = g_demoSegments[g_demoSegment];
+    if (segment.kind == DEMO_MENU) drawMenu();
+    else if (segment.kind == DEMO_LEVEL_SELECT) drawLevelSelect();
+    else if (segment.kind == DEMO_PLAY) demoPlayFrame();
+    else drawWinScreen();
+
+    drawDemoCaption();
+    drawTransition();
+    if (!g_demoComplete) ++g_demoSegmentFrame;
+}
+
 int main(int argc, char** argv)
 {
     for (int i = 1; i < argc; ++i)
     {
-        if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) g_exitAfterFrames = atoi(argv[++i]);
+        if (strcmp(argv[i], "--demo") == 0) g_demoMode = true;
+        else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) g_exitAfterFrames = atoi(argv[++i]);
         else if (strcmp(argv[i], "--shot") == 0 && i + 2 < argc)
         {
             g_shotLevel = atoi(argv[++i]);
@@ -2358,6 +2708,7 @@ int main(int argc, char** argv)
             updateHero(g_rt);
         }
         g_narr.shown = (int)wcslen(g_narr.text);   // fully typed for screenshots
+        g_narr.age = 8;
         drawFrame();
         FlushBatchDraw();
         wchar_t wpath[512];
@@ -2386,9 +2737,25 @@ int main(int argc, char** argv)
             g_prevKey[k] = down;
         }
 
+        if (g_demoMode)
+        {
+            if (demoAnyKeyDown()) { running = false; break; }
+            if (g_exitAfterFrames > 0 && --g_exitAfterFrames == 0)
+            {
+                running = false;
+                break;
+            }
+            ++g_uiFrame;
+            demoFrame();
+            FlushBatchDraw();
+            limiter.wait(tune::FRAME_MS);
+            continue;
+        }
+
         if (pressed['M']) musicToggle();
 
         if (g_exitAfterFrames > 0 && --g_exitAfterFrames == 0) running = false;
+        ++g_uiFrame;
 
         // ---- menus ---------------------------------------------------------
         if (g_state == ST_MENU)
@@ -2596,11 +2963,13 @@ int main(int argc, char** argv)
                     g_hasDeathMarker = true;
                     g_deathMarkerX = g_rt.p.x + tune::PLAYER_W * 0.5f;
                     g_deathMarkerY = g_rt.p.y + tune::PLAYER_H * 0.5f;
+                    g_shakeX = (rand() % 2) ? 3 : -3;
+                    g_shakeY = (rand() % 2) ? 2 : -2;
                     g_deaths++;
                     g_levelDeaths++;
                     if (!g_revealed) g_revealed = true;
                     spawnBurst(g_rt.p.x + tune::PLAYER_W / 2,
-                               g_rt.p.y + tune::PLAYER_H / 2, C_PLAYER, 44);
+                               g_rt.p.y + tune::PLAYER_H / 2, C_PLAYER, 14);
                     wcsncpy(g_deathMsg, deathLineFor(g_deaths, g_levels[g_level]), 159);
                     g_deathMsgT = 130;
                     g_freeze = tune::DEATH_FREEZE;
