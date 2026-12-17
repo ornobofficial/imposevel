@@ -23,6 +23,7 @@ x86/
 shots/*.bmp
 tools/verify.exe
 tools/level*.txt
+settings.ini
 
 # OS noise
 Thumbs.db

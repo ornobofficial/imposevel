@@ -13,7 +13,7 @@
 //      A / D  or  LEFT / RIGHT ....... run
 //      W / UP / SPACE ................ jump  (tap = short hop)
 //      R ............................. restart the level
-//      M ............................. toggle sound and music
+//      M ............................. mute / unmute all sound
 //      ESC ........................... quit
 //      any key during narrator text .. skip the typing
 //      ENTER / mouse ................. menus
@@ -31,6 +31,8 @@
 #include <cstring>
 #include <cmath>
 #include <ctime>
+#include <cstdint>
+#include <vector>
 
 // ============================================================================
 //  TUNING  -  every gameplay number lives here.
@@ -1561,7 +1563,7 @@ static void renderHeroSheet(const char* path)
 }
 
 // ---- game shell ------------------------------------------------------------
-enum GameState { ST_MENU, ST_HOW, ST_LEVELS, ST_PLAY, ST_CLEAR, ST_WIN, ST_QUIT };
+enum GameState { ST_MENU, ST_HOW, ST_SETTINGS, ST_LEVELS, ST_PLAY, ST_CLEAR, ST_WIN, ST_QUIT };
 
 static GameState g_state = ST_MENU;
 static Runtime   g_rt;
@@ -1577,6 +1579,11 @@ static int       g_totalFrames = 0;
 static int       g_frame = 0;
 static int       g_menuSel = 0;
 static int       g_difficulty = 1;
+static int       g_settingsSel = 0;
+static bool      g_musicEnabled = true;
+static bool      g_effectsEnabled = true;
+static bool      g_muted = false;
+static int       g_soundVolume = 0;
 static int       g_exitAfterFrames = -1;
 static int       g_shotLevel = -1;
 static const char* g_shotPath = NULL;
@@ -1763,6 +1770,49 @@ static void restartLevel()
     g_prankJoke = false;
 }
 
+static const int SOUND_ICON_CX = SCREEN_W - 28;
+static const int SOUND_ICON_CY = 24;
+
+static bool soundIconHit(int x, int y)
+{
+    return x >= SOUND_ICON_CX - 20 && x <= SOUND_ICON_CX + 20 &&
+           y >= SOUND_ICON_CY - 18 && y <= SOUND_ICON_CY + 18;
+}
+
+static void drawSoundIcon()
+{
+    const COLORREF color = g_muted ? RGB(255, 112, 126) : C_ACCENT;
+    POINT speaker[6] = {
+        { SOUND_ICON_CX - 12, SOUND_ICON_CY - 5 },
+        { SOUND_ICON_CX - 6,  SOUND_ICON_CY - 5 },
+        { SOUND_ICON_CX + 2,  SOUND_ICON_CY - 11 },
+        { SOUND_ICON_CX + 2,  SOUND_ICON_CY + 11 },
+        { SOUND_ICON_CX - 6,  SOUND_ICON_CY + 5 },
+        { SOUND_ICON_CX - 12, SOUND_ICON_CY + 5 }
+    };
+    setfillcolor(color);
+    setlinecolor(color);
+    fillpolygon(speaker, 6);
+    if (g_muted)
+    {
+        line(SOUND_ICON_CX + 6, SOUND_ICON_CY - 6,
+             SOUND_ICON_CX + 13, SOUND_ICON_CY + 6);
+        line(SOUND_ICON_CX + 13, SOUND_ICON_CY - 6,
+             SOUND_ICON_CX + 6, SOUND_ICON_CY + 6);
+        drawText(SOUND_ICON_CX - 40, SOUND_ICON_CY + 12, L"MUTED",
+                 color, 11, L"Consolas", true);
+    }
+    else
+    {
+        line(SOUND_ICON_CX + 6, SOUND_ICON_CY - 6,
+             SOUND_ICON_CX + 10, SOUND_ICON_CY - 2);
+        line(SOUND_ICON_CX + 10, SOUND_ICON_CY - 2,
+             SOUND_ICON_CX + 10, SOUND_ICON_CY + 2);
+        line(SOUND_ICON_CX + 10, SOUND_ICON_CY + 2,
+             SOUND_ICON_CX + 6, SOUND_ICON_CY + 6);
+    }
+}
+
 static void drawHud()
 {
     wchar_t buf[128];
@@ -1785,12 +1835,13 @@ static void drawHud()
     }
 
     swprintf(buf, 128, L"TRY %02d  DEATHS %d", g_levelDeaths + 1, g_deaths);
-    drawText(542, 16, buf, C_TEXT, 13);
+    drawText(500, 16, buf, C_TEXT, 13);
     const int seconds = g_totalFrames / 62;
     swprintf(buf, 128, L"TIME %02d:%02d", seconds / 60, seconds % 60);
     settextstyle(13, 0, L"Consolas");
     settextcolor(C_TEXT);
-    outtextxy(SCREEN_W - 18 - textwidth(buf), 16, buf);
+    outtextxy(SCREEN_W - 92 - textwidth(buf), 16, buf);
+    drawSoundIcon();
 
     drawText(14, SCREEN_H - 22, L"R restart     ESC level select", RGB(84, 96, 124), 14);
 }
@@ -1876,33 +1927,212 @@ static void drawThemeBackground(int lv, int frame)
 }
 
 // ---- sound ----
+static wchar_t g_settingsPath[MAX_PATH] = L"settings.ini";
+static wchar_t g_appDirectory[MAX_PATH] = L"";
+
+static void initializeSoundPaths()
+{
+    wchar_t exePath[MAX_PATH] = {0};
+    const DWORD length = GetModuleFileNameW(NULL, exePath, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return;
+    wchar_t* slash = wcsrchr(exePath, L'\\');
+    if (!slash) return;
+    slash[1] = L'\0';
+    wcscpy_s(g_appDirectory, MAX_PATH, exePath);
+    wcscpy_s(g_settingsPath, MAX_PATH, exePath);
+    wcscat_s(g_settingsPath, MAX_PATH, L"settings.ini");
+}
+
+static void loadSoundSettings()
+{
+    g_musicEnabled = GetPrivateProfileIntW(L"Sound", L"Music", 1, g_settingsPath) != 0;
+    g_effectsEnabled = GetPrivateProfileIntW(L"Sound", L"Effects", 1, g_settingsPath) != 0;
+    g_soundVolume = GetPrivateProfileIntW(L"Sound", L"Volume", 0, g_settingsPath);
+    if (g_soundVolume < 0 || g_soundVolume > 2) g_soundVolume = 0;
+}
+
+static bool saveSoundSettings()
+{
+    wchar_t value[8];
+    swprintf(value, 8, L"%d", g_musicEnabled ? 1 : 0);
+    if (!WritePrivateProfileStringW(L"Sound", L"Music", value, g_settingsPath)) return false;
+    swprintf(value, 8, L"%d", g_effectsEnabled ? 1 : 0);
+    if (!WritePrivateProfileStringW(L"Sound", L"Effects", value, g_settingsPath)) return false;
+    swprintf(value, 8, L"%d", g_soundVolume);
+    return WritePrivateProfileStringW(L"Sound", L"Volume", value, g_settingsPath) != FALSE;
+}
+
 #ifndef IMPOSEVEL_HEADLESS
 #include <mmsystem.h>
 #pragma comment(lib, "winmm.lib")
-static bool g_sound = true;                       // M key toggles
-static void sfx(const wchar_t* name)              // "jump" "death" "trap" "win"
+
+static std::vector<unsigned char> g_sfxBuffers[4][3];
+static bool g_musicOpen = false;
+static bool g_musicPlaying = false;
+static bool g_musicPaused = false;
+
+static bool scaleWave(const std::vector<unsigned char>& source, float gain,
+                      std::vector<unsigned char>& result)
 {
-    if (!g_sound) return;
-    wchar_t p[128];
-    swprintf(p, 128, L"sounds\\%s.wav", name);
-    PlaySoundW(p, NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+    if (source.size() < 12 || memcmp(source.data(), "RIFF", 4) != 0 ||
+        memcmp(source.data() + 8, "WAVE", 4) != 0) return false;
+
+    unsigned short format = 0, bitsPerSample = 0;
+    size_t dataOffset = 0, dataLength = 0;
+    for (size_t offset = 12; offset + 8 <= source.size();)
+    {
+        unsigned int chunkLength = 0;
+        memcpy(&chunkLength, source.data() + offset + 4, sizeof(chunkLength));
+        if (chunkLength > source.size() - offset - 8) return false;
+        if (memcmp(source.data() + offset, "fmt ", 4) == 0 && chunkLength >= 16)
+        {
+            memcpy(&format, source.data() + offset + 8, sizeof(format));
+            memcpy(&bitsPerSample, source.data() + offset + 22, sizeof(bitsPerSample));
+        }
+        else if (memcmp(source.data() + offset, "data", 4) == 0)
+        {
+            dataOffset = offset + 8;
+            dataLength = chunkLength;
+        }
+        offset += 8 + chunkLength + (chunkLength & 1);
+    }
+    if (format != 1 || bitsPerSample != 16 || dataLength == 0) return false;
+
+    result = source;
+    for (size_t i = dataOffset; i + 1 < dataOffset + dataLength; i += 2)
+    {
+        short sample = 0;
+        memcpy(&sample, source.data() + i, sizeof(sample));
+        int scaled = (int)(sample * gain);
+        if (scaled > 32767) scaled = 32767;
+        if (scaled < -32768) scaled = -32768;
+        sample = (short)scaled;
+        memcpy(result.data() + i, &sample, sizeof(sample));
+    }
+    return true;
 }
+
+static bool loadSoundEffects()
+{
+    static const wchar_t* names[4] = { L"jump", L"death", L"trap", L"win" };
+    static const float gains[3] = { 0.28f, 0.55f, 1.0f };
+    for (int i = 0; i < 4; ++i)
+    {
+        wchar_t path[MAX_PATH];
+        _snwprintf_s(path, MAX_PATH, _TRUNCATE, L"%ssounds\\%s.wav", g_appDirectory, names[i]);
+        FILE* file = NULL;
+        if (_wfopen_s(&file, path, L"rb") != 0 || !file) return false;
+        if (fseek(file, 0, SEEK_END) != 0)
+        {
+            fclose(file);
+            return false;
+        }
+        const long length = ftell(file);
+        if (length <= 0 || fseek(file, 0, SEEK_SET) != 0)
+        {
+            fclose(file);
+            return false;
+        }
+        std::vector<unsigned char> source((size_t)length);
+        const size_t read = fread(source.data(), 1, source.size(), file);
+        fclose(file);
+        if (read != source.size()) return false;
+        for (int volume = 0; volume < 3; ++volume)
+            if (!scaleWave(source, gains[volume], g_sfxBuffers[i][volume])) return false;
+    }
+    return true;
+}
+
+static void stopSfx()
+{
+    PlaySoundW(NULL, NULL, 0);
+}
+
+static void applyAudioSettings()
+{
+    static const int volumes[3] = { 250, 550, 1000 };
+    if (g_musicOpen)
+    {
+        wchar_t command[64];
+        swprintf(command, 64, L"setaudio bgm volume to %d", volumes[g_soundVolume]);
+        mciSendStringW(command, NULL, 0, NULL);
+        const bool shouldPlay = g_musicEnabled && !g_muted;
+        if (shouldPlay && !g_musicPlaying)
+        {
+            MCIERROR error = mciSendStringW(g_musicPaused ? L"resume bgm" : L"play bgm repeat",
+                                             NULL, 0, NULL);
+            if (error != 0 && g_musicPaused)
+                error = mciSendStringW(L"play bgm repeat", NULL, 0, NULL);
+            g_musicPlaying = error == 0;
+            g_musicPaused = !g_musicPlaying;
+        }
+        else if (!shouldPlay && g_musicPlaying)
+        {
+            mciSendStringW(L"pause bgm", NULL, 0, NULL);
+            g_musicPlaying = false;
+            g_musicPaused = true;
+        }
+    }
+    if (g_muted || !g_effectsEnabled) stopSfx();
+}
+
+static void sfx(const wchar_t* name)
+{
+    if (g_muted || !g_effectsEnabled) return;
+    int index = -1;
+    if (wcscmp(name, L"jump") == 0) index = 0;
+    else if (wcscmp(name, L"death") == 0) index = 1;
+    else if (wcscmp(name, L"trap") == 0) index = 2;
+    else if (wcscmp(name, L"win") == 0) index = 3;
+    if (index < 0 || g_sfxBuffers[index][g_soundVolume].empty()) return;
+    PlaySoundW(NULL, NULL, 0);
+    PlaySoundW(reinterpret_cast<LPCWSTR>(g_sfxBuffers[index][g_soundVolume].data()),
+               NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
 static void musicStart()
 {
-    mciSendStringW(L"open \"sounds\\loop.wav\" type waveaudio alias bgm", NULL, 0, NULL);
-    mciSendStringW(L"setaudio bgm volume to 250", NULL, 0, NULL);
-    mciSendStringW(L"play bgm repeat", NULL, 0, NULL);
+    wchar_t path[MAX_PATH], command[MAX_PATH + 80], errorText[256];
+    _snwprintf_s(path, MAX_PATH, _TRUNCATE, L"%ssounds\\loop.wav", g_appDirectory);
+    _snwprintf_s(command, _countof(command), _TRUNCATE,
+                 L"open \"%s\" type waveaudio alias bgm", path);
+    const MCIERROR error = mciSendStringW(command, NULL, 0, NULL);
+    if (error != 0)
+    {
+        if (mciGetErrorStringW(error, errorText, _countof(errorText)))
+            MessageBoxW(GetHWnd(), errorText, L"IMPOSEVEL audio", MB_OK | MB_ICONWARNING);
+        return;
+    }
+    g_musicOpen = true;
+    applyAudioSettings();
 }
-static void musicToggle()
+
+static void toggleMasterMute()
 {
-    g_sound = !g_sound;
-    mciSendStringW(g_sound ? L"resume bgm" : L"pause bgm", NULL, 0, NULL);
+    g_muted = !g_muted;
+    applyAudioSettings();
 }
 #else
 static void sfx(const wchar_t*) {}
 static void musicStart() {}
-static void musicToggle() {}
+static void stopSfx() {}
+static void applyAudioSettings() {}
+static void toggleMasterMute() { g_muted = !g_muted; }
+static bool loadSoundEffects() { return true; }
 #endif
+
+static void applySoundPreference(int row, int direction)
+{
+    if (row == 0) g_musicEnabled = !g_musicEnabled;
+    else if (row == 1) g_effectsEnabled = !g_effectsEnabled;
+    else if (row == 2) g_soundVolume = (g_soundVolume + (direction >= 0 ? 1 : 2)) % 3;
+    else return;
+
+    applyAudioSettings();
+    if (!saveSoundSettings())
+        MessageBoxW(GetHWnd(), L"Could not save sound settings to settings.ini.",
+                    L"IMPOSEVEL", MB_OK | MB_ICONWARNING);
+}
 
 static void gameSimUpdate(Runtime& r, bool keyLeft, bool keyRight, bool keyJump)
 {
@@ -2196,9 +2426,12 @@ static void drawLevelSelect()
              RGB(84, 94, 122), 14, L"Consolas", true);
     drawText(SCREEN_W / 2, 550, L"Pick your suffering.", C_DIM, 18,
              L"Consolas", true);
-    drawText(SCREEN_W / 2, 578, L"HOLD <- -> to move | UP/SPACE jump | M sound | ESC back",
+    drawText(SCREEN_W / 2, 578, L"HOLD <- -> to move | UP/SPACE jump | M mute | ESC back",
              C_DIM, 12, L"Consolas", true);
+    drawSoundIcon();
 }
+
+static const int MENU_ITEM_Y[5] = { 270, 322, 374, 426, 478 };
 
 static void drawMenu()
 {
@@ -2214,6 +2447,7 @@ static void drawMenu()
     drawText(SCREEN_W / 2, titleY - 2, L"IMPOSEVEL", RGB(108, 48, 70), 72, L"Consolas", true);
     drawText(SCREEN_W / 2, titleY, L"IMPOSEVEL", RGB(240, 92, 108), 70, L"Consolas", true);
     drawText(SCREEN_W / 2, 146, L"ten levels that hate you", C_DIM, 20, L"Consolas", true);
+    drawSoundIcon();
 
     // fake difficulty row: all three start the same game
     const wchar_t* diff[3] = { L"EASY", L"NORMAL", L"SUFFER" };
@@ -2222,17 +2456,63 @@ static void drawMenu()
         const int cx = SCREEN_W / 2 - 170 + i * 170;
         button(cx, 206, 150, 40, diff[i], g_difficulty == i, i);
     }
-    button(SCREEN_W / 2, 290, 260, 48, L"PLAY", g_menuSel == 0, 3);
-    button(SCREEN_W / 2, 348, 260, 48, L"LEVELS", g_menuSel == 1, 4);
-    button(SCREEN_W / 2, 406, 260, 48, L"HOW TO PLAY", g_menuSel == 2, 5);
-    button(SCREEN_W / 2, 464, 260, 48, L"QUIT", g_menuSel == 3, 6);
+    static const wchar_t* labels[5] = {
+        L"PLAY", L"LEVELS", L"HOW TO PLAY", L"SETTINGS", L"QUIT"
+    };
+    for (int i = 0; i < 5; ++i)
+        button(SCREEN_W / 2, MENU_ITEM_Y[i], 260, 44, labels[i], g_menuSel == i, 3 + i);
 
     drawText(SCREEN_W / 2, 520, L"up / down + ENTER,  or click", RGB(84, 94, 122), 15,
              L"Consolas", true);
     drawText(SCREEN_W / 2, 540, L"A game by Md Asiful Alam Ornob", C_DIM, 13,
              L"Consolas", true);
-    drawText(SCREEN_W / 2, 565, L"HOLD <- -> to move | UP/SPACE jump | M sound | ESC back",
+    drawText(SCREEN_W / 2, 565, L"HOLD <- -> to move | UP/SPACE jump | M mute | ESC back",
              C_DIM, 12, L"Consolas", true);
+}
+
+static int settingsRowHit(int mx, int my)
+{
+    const int x = 150, y0 = 204, w = 500, h = 62, gap = 18;
+    for (int i = 0; i < 3; ++i)
+    {
+        const int y = y0 + i * (h + gap);
+        if (mx >= x && mx <= x + w && my >= y && my <= y + h) return i;
+    }
+    return -1;
+}
+
+static void drawSettings()
+{
+    setbkcolor(RGB(12, 16, 28));
+    cleardevice();
+    for (int i = 0; i < 46; ++i)
+    {
+        setlinecolor(RGB(22, 27, 42));
+        line(i * 22, 0, i * 22 - 200, 240);
+    }
+
+    drawText(SCREEN_W / 2, 80, L"SOUND SETTINGS", C_ACCENT, 38, L"Consolas", true);
+    static const wchar_t* labels[3] = { L"Music", L"Effects", L"Volume" };
+    static const wchar_t* volumes[3] = { L"LOW", L"MEDIUM", L"HIGH" };
+    const int x = 150, y0 = 204, w = 500, h = 62, gap = 18;
+    for (int i = 0; i < 3; ++i)
+    {
+        const int y = y0 + i * (h + gap);
+        const bool selected = i == g_settingsSel;
+        setfillcolor(selected ? RGB(34, 44, 68) : RGB(20, 26, 44));
+        setlinecolor(selected ? C_ACCENT : RGB(56, 66, 94));
+        solidroundrect(x, y, x + w, y + h, 12, 12);
+        drawText(x + 24, y + 19, labels[i], C_TEXT, 20, L"Consolas");
+        const wchar_t* value = i == 0 ? (g_musicEnabled ? L"ON" : L"OFF")
+                              : i == 1 ? (g_effectsEnabled ? L"ON" : L"OFF")
+                                       : volumes[g_soundVolume];
+        drawText(x + w - 80, y + 19, value, selected ? C_ACCENT : C_DIM,
+                 20, L"Consolas", true);
+    }
+    drawText(SCREEN_W / 2, 472, L"UP / DOWN select    LEFT / RIGHT change    ENTER toggle",
+             C_DIM, 15, L"Consolas", true);
+    drawText(SCREEN_W / 2, 514, L"ESC - back", RGB(84, 94, 122), 15,
+             L"Consolas", true);
 }
 
 static void drawHowTo()
@@ -2631,12 +2911,21 @@ int main(int argc, char** argv)
         }
     }
 
+    initializeSoundPaths();
+    loadSoundSettings();
+    if (g_demoMode) g_muted = true;
     srand((unsigned)time(NULL));
     buildAllLevels();
     resetLevel(g_rt, &g_levels[0]);
 
     initgraph(SCREEN_W, SCREEN_H);
     SetWindowText(GetHWnd(), L"IMPOSEVEL");
+    if (!saveSoundSettings())
+        MessageBoxW(GetHWnd(), L"Could not save sound settings to settings.ini.",
+                    L"IMPOSEVEL", MB_OK | MB_ICONWARNING);
+    if (!loadSoundEffects())
+        MessageBoxW(GetHWnd(), L"Could not load one or more sound effects from sounds\\.",
+                    L"IMPOSEVEL audio", MB_OK | MB_ICONWARNING);
     musicStart();
     setbkmode(TRANSPARENT);
     BeginBatchDraw();
@@ -2724,7 +3013,13 @@ int main(int argc, char** argv)
 
     while (running && IsWindow(GetHWnd()))
     {
-        const bool clicked = pollMouseClick();
+        bool clicked = pollMouseClick();
+        if (clicked && (g_state == ST_MENU || g_state == ST_LEVELS || g_state == ST_PLAY) &&
+            soundIconHit(g_mouseX, g_mouseY))
+        {
+            toggleMasterMute();
+            clicked = false;
+        }
         const bool anyKey = keyDown(VK_RETURN) || keyDown(VK_SPACE) || keyDown(VK_ESCAPE) ||
                             keyDown('W') || keyDown('A') || keyDown('S') || keyDown('D');
         bool pressed[256] = {};
@@ -2752,7 +3047,7 @@ int main(int argc, char** argv)
             continue;
         }
 
-        if (pressed['M']) musicToggle();
+        if (pressed['M']) toggleMasterMute();
 
         if (g_exitAfterFrames > 0 && --g_exitAfterFrames == 0) running = false;
         ++g_uiFrame;
@@ -2760,8 +3055,8 @@ int main(int argc, char** argv)
         // ---- menus ---------------------------------------------------------
         if (g_state == ST_MENU)
         {
-            if (pressed[VK_UP])   g_menuSel = (g_menuSel + 3) % 4;
-            if (pressed[VK_DOWN]) g_menuSel = (g_menuSel + 1) % 4;
+            if (pressed[VK_UP])   g_menuSel = (g_menuSel + 4) % 5;
+            if (pressed[VK_DOWN]) g_menuSel = (g_menuSel + 1) % 5;
 
             if (pressed[VK_RETURN] || clicked)
             {
@@ -2775,11 +3070,11 @@ int main(int argc, char** argv)
                         if (g_mouseX > cx - 75 && g_mouseX < cx + 75 &&
                             g_mouseY > 186 && g_mouseY < 226) { g_difficulty = b; choice = 0; }
                     }
-                    for (int b = 0; b < 4; ++b)
+                    for (int b = 0; b < 5; ++b)
                     {
-                        const int cy = 290 + b * 58;
+                        const int cy = MENU_ITEM_Y[b];
                         if (g_mouseX > SCREEN_W / 2 - 130 && g_mouseX < SCREEN_W / 2 + 130 &&
-                            g_mouseY > cy - 24 && g_mouseY < cy + 24) choice = b;
+                            g_mouseY > cy - 22 && g_mouseY < cy + 22) choice = b;
                     }
                 }
                 if (choice == 0)
@@ -2797,9 +3092,41 @@ int main(int argc, char** argv)
                     g_lsMouseY = g_mouseY;
                 }
                 else if (choice == 2) g_state = ST_HOW;
-                else if (choice == 3) running = false;
+                else if (choice == 3)
+                {
+                    g_state = ST_SETTINGS;
+                    g_settingsSel = 0;
+                }
+                else if (choice == 4) running = false;
             }
             drawMenu();
+        }
+        else if (g_state == ST_SETTINGS)
+        {
+            if (pressed[VK_ESCAPE])
+            {
+                g_state = ST_MENU;
+                g_menuSel = 3;
+            }
+            else
+            {
+                if (pressed[VK_UP]) g_settingsSel = (g_settingsSel + 2) % 3;
+                if (pressed[VK_DOWN]) g_settingsSel = (g_settingsSel + 1) % 3;
+                if (pressed[VK_LEFT]) applySoundPreference(g_settingsSel, -1);
+                if (pressed[VK_RIGHT]) applySoundPreference(g_settingsSel, 1);
+                if (pressed[VK_RETURN] || pressed[VK_SPACE])
+                    applySoundPreference(g_settingsSel, 1);
+                if (clicked)
+                {
+                    const int row = settingsRowHit(g_mouseX, g_mouseY);
+                    if (row >= 0)
+                    {
+                        g_settingsSel = row;
+                        applySoundPreference(row, 1);
+                    }
+                }
+            }
+            drawSettings();
         }
         else if (g_state == ST_HOW)
         {
