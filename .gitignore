@@ -1,0 +1,31 @@
+# Build output
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# Visual Studio
+.vs/
+.vscode/
+Debug/
+Release/
+x64/
+x86/
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+*.sln
+
+# Screenshot / test output
+shots/*.bmp
+tools/verify.exe
+tools/level*.txt
+
+# OS noise
+Thumbs.db
+desktop.ini
+.DS_Store
+_acl_check/
